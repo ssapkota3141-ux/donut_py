@@ -70,7 +70,7 @@ def parse_obj(file: str) -> Model:
                     nis.append(ni)
                 vert_indxs.append(tuple(vis))
                 norm_indxs.append(tuple(nis))
-                tex_indxs.append(tuple(tex_indxs))
+                tex_indxs.append(tuple(tis))
     return Model(
         verts=verts,
         vert_indxs=vert_indxs,

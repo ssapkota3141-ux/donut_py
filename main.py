@@ -1,15 +1,91 @@
 import buffer
-from geom import Vec3, Vec2
+from geom import (
+    Barycentric_Cords,
+    Mat4,
+    Vec3,
+    Vec2,
+    area_triangle,
+    mat4_mult_vec4,
+    model_veiw,
+    perspective,
+    vec4_from_vec3,
+    view_port,
+)
 from model import parse_obj, Model
 from buffer import Buffer, Color
+import math
+
+Red = (255, 0, 0)
+Blue = (0, 255, 0)
+Green = (0, 0, 255)
+White = (255, 255, 255)
+Orange = (255, 69, 0)
+Purple = (128, 0, 128)
+Indigo = (70, 0, 130)
+
+
+def clip(x_min: float, x_max: float, x: float) -> float:
+    if x < x_min:
+        return x_min
+    elif x > x_max:
+        return x_max
+    else:
+        return x
 
 
 class Render_Engine:
-    def __init__(self, buffer: Buffer):
+    def __init__(self, buffer: Buffer, m_vp: Mat4):
         self.buffer = buffer
 
         self.w = self.buffer.screen_width / 2.0
         self.h = self.buffer.screen_height / 2.0
+        self.m_vp = m_vp
+        self.camera_param = 3.0
+        self.vp = view_port(self.buffer.screen_width, self.buffer.screen_height)
+
+    def render_shape(self, A: Vec3, B: Vec3, C: Vec3, color: Color):
+        As, a_z = A.ortho_project(self.buffer.screen_width, self.buffer.screen_height)
+        Bs, b_z = B.ortho_project(self.buffer.screen_width, self.buffer.screen_height)
+        Cs, c_z = C.ortho_project(self.buffer.screen_width, self.buffer.screen_height)
+
+        x_min = min(As.u, Bs.u, Cs.u)
+        y_min = min(As.v, Bs.v, Cs.v)
+
+        x_max = max(As.u, Bs.u, Cs.u)
+        y_max = max(As.v, Bs.v, Cs.v)
+
+        for y in range(math.floor(y_min), math.ceil(y_max)):
+            for x in range(math.floor(x_min), math.ceil(x_max)):
+                P = Barycentric_Cords(Vec2(x, y), As, Bs, Cs)  # type: ignore
+
+                if 0 <= P.x <= 1 and 0 <= P.y <= 1 and 0 <= P.z <= 1:
+                    z = P.x * a_z + P.y * b_z + P.z * c_z
+
+                    if z < 0:
+                        continue
+                    z_per = int(z / 255 * 255)
+
+                    color = (z_per, z_per, z_per)
+                    self.buffer.set_color(x, y, z, color)
+
+        return
+
+    def render_model(self, model: Model, color: Color):
+        colors = [Red, Green, Blue, Orange, Purple, Indigo]
+        color_indx = 0
+        th = math.radians(60)
+        Rf = self.m_vp @ Mat4.rot_y(th)
+        for indxs in model.vert_indxs:
+            triangle = (model.verts[i] for i in indxs)
+            clip_cord4 = (mat4_mult_vec4(Rf, vec4_from_vec3(i)) for i in triangle)
+            clip_cord = (i.to_vec3() for i in clip_cord4)
+
+            A, B, C = clip_cord
+
+            color_indx = (color_indx + 1) % 5
+            cirr_color = colors[color_indx]
+
+            self.render_shape(A, B, C, color=cirr_color)
 
     def render_line(self, p1: Vec2, p1_z: float, p2: Vec2, p2_z: float, color: Color):
         """Renders a 2d line with x,y coord in screen space and z buffer for culling"""
@@ -37,16 +113,22 @@ class Render_Engine:
             z = az + t * (bz - az)
 
             x, y = (y, x) if steep else (x, y)
-            self.buffer.set_color(x, y, z, (255, 0, 0))
+            self.buffer.set_color(x, y, z, color)
 
         pass
 
     def wire_frame_render_ortho(self, model: Model, color: Color):
         for vert_indx in model.vert_indxs:
             p1, p2, p3 = (model.verts[i] for i in vert_indx)
-            p1, p1_z = p1.ortho_project()
-            p2, p2_z = p2.ortho_project()
-            p3, p3_z = p3.ortho_project()
+            p1, p1_z = p1.ortho_project(
+                self.buffer.screen_width, self.buffer.screen_height
+            )
+            p2, p2_z = p2.ortho_project(
+                self.buffer.screen_width, self.buffer.screen_height
+            )
+            p3, p3_z = p3.ortho_project(
+                self.buffer.screen_width, self.buffer.screen_height
+            )
 
             self.render_line(p1, p1_z, p2, p2_z, color)
             self.render_line(p2, p2_z, p3, p3_z, color)
@@ -55,20 +137,30 @@ class Render_Engine:
             pass
         pass
 
+    def wire_frame_perspective(self, model: Model, color: Color):
+        for vert_index in model.vert_indxs:
+            p1, p2, p3 = (model.verts[i] for i in vert_index)
+            p1, p1_z = p1.perspective_project(self.camera_param).to_Vec2()
+            p2, p2_z = p2.perspective_project(self.camera_param).to_Vec2()
+            p3, p3_z = p3.perspective_project(self.camera_param).to_Vec2()
+
+            self.render_line(p1, p1_z, p2, p2_z, color)
+            self.render_line(p2, p2_z, p3, p3_z, color)
+            self.render_line(p3, p3_z, p1, p1_z, color)
+
     def write_ppm(self, file_name: str):
         self.buffer.write_ppm(file_name)
 
 
 def main():
-    buffer = Buffer(screen_width=250, screen_height=250)
-
-    engine = Render_Engine(buffer=buffer)
-
-    # pnt_1 = Vec2(u=-20.0, v=-10.0)
+    # buffer = Buffer(screen_width=250, screen_height=250)
+    # engine = Render_Engine(buffer=buffer)
+    #
+    # pnt_1 = Vec2(u=20.0, v=10.0)
     # z_1 = 1.0
-    # pnt_2 = Vec2(u=10.0, v=-10.0)
+    # pnt_2 = Vec2(u=10.0, v=10.0)
     # z_2 = 1.0
-    # pnt_3 = Vec2(u=10.0, v=10.0)
+    # pnt_3 = Vec2(u=10.0, v=20.0)
     # z_3 = 1.0
     # white = (255, 255, 255)
     #
@@ -76,12 +168,14 @@ def main():
     # engine.render_line(pnt_2, 1.0, pnt_3, 1.0, white)
     # engine.render_line(pnt_3, 1.0, pnt_1, 1.0, white)
     #
-
     model = Model(
         verts=[
-            Vec3(x=-20.0, y=-10.0, z=1.0),
-            Vec3(10.0, -10.0, 1.0),
-            Vec3(10.0, 10.0, 1.0),
+            Vec3(x=0.2, y=0.1, z=0.1),
+            Vec3(0.2, -0.1, 0.2),
+            Vec3(-0.2, -0.1, 0.1),
+            Vec3(x=0.5, y=0.2, z=0.35),
+            Vec3(0.2, -0.1, 0.2),
+            Vec3(-0.2, -0.1, 0.2),
         ],
         vert_indxs=[(0, 1, 2)],
         vert_texs=[],
@@ -89,17 +183,38 @@ def main():
         norm_indxs=[],
         tex_indxs=[],
     )
-    file_name = "african_head.obj"
+
+    width = 800
+    height = 600
+
+    eye = Vec3(-1, 0, 2)
+    center = Vec3(0, 0, 0)
+    up = Vec3(0, 1, 0)
+    camera_param = 3.0
+
+    P = perspective(camera_param)
+    M = model_veiw(eye, center, up)
+    Vp = view_port(width, height)
+
+    MVp = P @ M
+    buffer = Buffer(width, height)
+    engine = Render_Engine(buffer, MVp)
+    white = (255, 255, 255)
+
+    file_name = "diablo3_pose.obj"
+    # file_name = "african_head.obj"
     model = parse_obj(file_name)
 
     print(
         f"Length of model indxs is {len(model.vert_indxs)} and vertices is {len(model.verts)}"
     )
 
-    white = (255, 255, 255)
-    model.verts = [vert.scale(100.0, 100.0, 100.0) for vert in model.verts]
-    engine.wire_frame_render_ortho(model, white)
-    engine.write_ppm("african_head")
+    # white = (255, 255, 255)
+    # engine.wire_frame_perspective(model, white)
+    engine.render_model(model, white)
+
+    engine.write_ppm("diablo")
+    # engine.write_ppm("african_head")
 
     pass
 

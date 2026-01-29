@@ -12,7 +12,7 @@ class Buffer:
         self.buffer_g = [0 for i in range(self.N)]
         self.buffer_b = [0 for i in range(self.N)]
 
-        self.buffer_z = [1e03 for i in range(self.N)]
+        self.buffer_z = [-1e03 for i in range(self.N)]
 
         self.screen_width = screen_width
         self.screen_height = screen_height
@@ -24,17 +24,13 @@ class Buffer:
 
     def set_color(self, x: float, y: float, z_buff: float, color: Color):
         r, g, b = color
-
-        omega = self.screen_width / 2.0
-        theta = self.screen_height / 2.0
-
-        xs = int(omega + x)
-        ys = int(theta - y)
-
-        if 0 <= xs <= self.screen_width and 0 <= ys <= self.screen_height:
-            indx = int(self.screen_width * ys + xs)
-            if z_buff <= self.buffer_z[indx]:
+        xs = int(x)
+        ys = int(y)
+        if 0 <= x < self.screen_width and 0 <= y < self.screen_height:
+            indx = self.screen_width * ys + xs
+            if z_buff > self.buffer_z[indx]:
                 self.buffer_z[indx] = z_buff
+
                 self.buffer_r[indx] = r
                 self.buffer_g[indx] = g
                 self.buffer_b[indx] = b
@@ -49,8 +45,8 @@ class Buffer:
             fl.write(f"{self.screen_width} {self.screen_height} \n")
             fl.write(f"{255} \n")
 
-            for ys in range(self.screen_width):
-                for xs in range(self.screen_height):
+            for ys in range(self.screen_height):
+                for xs in range(self.screen_width):
                     r, g, b = self.get_color(xs, ys)
                     fl.write(f"{r} {g} {b} ")
                 fl.write(f"\n")
