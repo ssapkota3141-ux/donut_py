@@ -25,6 +25,17 @@ class Vec3:
     y: float
     z: float
 
+    @staticmethod
+    def zero() -> "Vec3":
+        return Vec3(0.0, 0.0, 0.0)
+
+    def normalized(self) -> "Vec3":
+        norm = math.sqrt(self.x**2 + self.y**2 + self.z**2)
+        return (1.0 / norm) * self
+
+    def dot(self, v: "Vec3") -> float:
+        return (self.x * v.x) + (self.y * v.y) + (self.z * v.z)
+
     def ortho_project(self, width: float, height: float) -> Tuple[Vec2, float]:
         p = Vec2((self.x + 1) * width / 2, (1 - self.y) * height / 2)
         z = (self.z + 1) * 255 / 2.0
@@ -50,17 +61,23 @@ class Vec3:
     def __getitem__(self, indx: int) -> float:
         return self.to_tuple()[indx]
 
-    def scale(self, x: float, y: float, z: float) -> Self:
+    def scale(self, x: float, y: float, z: float) -> "Vec3":
         return Vec3(self.x * x, self.y * y, self.z * z)  # type: ignore
 
-    def translate(self, px: float = 0.0, py: float = 0.0, pz: float = 0.0) -> Self:
+    def translate(self, px: float = 0.0, py: float = 0.0, pz: float = 0.0) -> "Vec3":
         return Vec3(self.x + px, self.y + py, self.z + pz)  # type: ignore
 
-    def __add__(self, p: Self) -> Self:
+    def __add__(self, p: "Vec3") -> "Vec3":
         return Vec3(self.x + p.x, self.y + p.y, self.z + p.z)  # type: ignore
 
-    def __sub__(self, p: Self) -> Self:
-        return Vec3(self.x + p.x, self.y + p.y, self.z + p.z)  # type: ignore
+    def __sub__(self, p: "Vec3") -> "Vec3":
+        return Vec3(self.x - p.x, self.y - p.y, self.z - p.z)  # type: ignore
+
+    def __mul__(self, x: float) -> "Vec3":
+        return Vec3(self.x * x, self.y * x, self.z * x)
+
+    def __rmul__(self, x: float) -> "Vec3":
+        return Vec3(self.x * x, self.y * x, self.z * x)
 
     def to_Vec2(self) -> Tuple[Vec2, float]:
         return Vec2(self.x, self.y), self.z

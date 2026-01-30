@@ -1,3 +1,5 @@
+from dataclasses import dataclass
+from typing import Callable
 import buffer
 from geom import (
     Barycentric_Cords,
@@ -33,6 +35,17 @@ def clip(x_min: float, x_max: float, x: float) -> float:
         return x
 
 
+def calc_color(n: Vec3, l: Vec3, color: Color) -> Color:
+    ambient = 0.55
+    diffuse = max(0, n.dot(l))
+    r = (n * (n.dot(l)) ** 2 - 1 * l).normalized()
+    spec = max(r.z, 0.0) ** 35.0
+    intensity = ambient + 0.4 * diffuse + 0.9 * spec
+
+    r, g, b = (min(255, int(intensity * i)) for i in color)
+    return (r, g, b)
+
+
 class Render_Engine:
     def __init__(self, buffer: Buffer, m_vp: Mat4):
         self.buffer = buffer
@@ -42,8 +55,11 @@ class Render_Engine:
         self.m_vp = m_vp
         self.camera_param = 3.0
         self.vp = view_port(self.buffer.screen_width, self.buffer.screen_height)
+        self.l = Vec3(0.5, 0.5, 0.2).normalized()
 
-    def render_shape(self, A: Vec3, B: Vec3, C: Vec3, color: Color):
+    def render_shape(
+        self, A: Vec3, B: Vec3, C: Vec3, nA: Vec3, nB: Vec3, nC: Vec3, color: Color
+    ):
         As, a_z = A.ortho_project(self.buffer.screen_width, self.buffer.screen_height)
         Bs, b_z = B.ortho_project(self.buffer.screen_width, self.buffer.screen_height)
         Cs, c_z = C.ortho_project(self.buffer.screen_width, self.buffer.screen_height)
@@ -60,32 +76,33 @@ class Render_Engine:
 
                 if 0 <= P.x <= 1 and 0 <= P.y <= 1 and 0 <= P.z <= 1:
                     z = P.x * a_z + P.y * b_z + P.z * c_z
+                    n = (P.x * nA + P.y * nB + P.z * nC).normalized()
 
                     if z < 0:
                         continue
-                    z_per = int(z / 255 * 255)
-
-                    color = (z_per, z_per, z_per)
-                    self.buffer.set_color(x, y, z, color)
+                    curr_color = calc_color(n, self.l, color)
+                    self.buffer.set_color(x, y, z, curr_color)
 
         return
 
-    def render_model(self, model: Model, color: Color):
-        colors = [Red, Green, Blue, Orange, Purple, Indigo]
-        color_indx = 0
+    def render_model(self, model: Model, R: Mat4, color: Color):
+        # colors = [Red, Green, Blue, Orange, Purple, Indigo]
+        # color_indx = 0
         th = math.radians(60)
-        Rf = self.m_vp @ Mat4.rot_y(th)
-        for indxs in model.vert_indxs:
-            triangle = (model.verts[i] for i in indxs)
+        # Rf = self.m_vp @ Mat4.rot_y(th)
+        Rf = self.m_vp @ R
+        for i, indxs in enumerate(model.vert_indxs):
+            A, B, C = (model.verts[i] for i in indxs)
+
+            triangle = (A, B, C)
             clip_cord4 = (mat4_mult_vec4(Rf, vec4_from_vec3(i)) for i in triangle)
             clip_cord = (i.to_vec3() for i in clip_cord4)
+            norm_indx = model.norm_indxs[i]
+            norm_vec = (model.norms[i] for i in norm_indx)
 
             A, B, C = clip_cord
-
-            color_indx = (color_indx + 1) % 5
-            cirr_color = colors[color_indx]
-
-            self.render_shape(A, B, C, color=cirr_color)
+            nA, nB, nC = norm_vec
+            self.render_shape(A, B, C, nA, nB, nC, color)
 
     def render_line(self, p1: Vec2, p1_z: float, p2: Vec2, p2_z: float, color: Color):
         """Renders a 2d line with x,y coord in screen space and z buffer for culling"""
@@ -201,8 +218,8 @@ def main():
     engine = Render_Engine(buffer, MVp)
     white = (255, 255, 255)
 
-    file_name = "diablo3_pose.obj"
-    # file_name = "african_head.obj"
+    # file_name = "diablo3_pose.obj"
+    file_name = "african_head.obj"
     model = parse_obj(file_name)
 
     print(
@@ -211,10 +228,11 @@ def main():
 
     # white = (255, 255, 255)
     # engine.wire_frame_perspective(model, white)
-    engine.render_model(model, white)
+    R = Mat4.rot_y(math.radians(0))
+    engine.render_model(model, R, white)
 
-    engine.write_ppm("diablo")
-    # engine.write_ppm("african_head")
+    # engine.write_ppm("diablo")
+    engine.write_ppm("african_head")
 
     pass
 
